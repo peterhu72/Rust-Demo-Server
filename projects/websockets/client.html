@@ -1,0 +1,545 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Slack-like WebSocket Chat</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            margin: 0;
+            padding: 0;
+            background-color: #f8f9fa;
+            height: 100vh;
+            display: flex;
+        }
+        
+        .sidebar {
+            width: 250px;
+            background: #3f0e40;
+            color: white;
+            display: flex;
+            flex-direction: column;
+        }
+        
+        .workspace-header {
+            padding: 20px;
+            border-bottom: 1px solid #522653;
+            font-weight: bold;
+            font-size: 18px;
+        }
+        
+        .workspace-selector {
+            padding: 15px;
+            border-bottom: 1px solid #522653;
+        }
+        
+        .workspace-selector select {
+            width: 100%;
+            padding: 8px;
+            background: #522653;
+            color: white;
+            border: 1px solid #6b1b6b;
+            border-radius: 4px;
+        }
+        
+        .channel-list {
+            flex: 1;
+            padding: 15px;
+        }
+        
+        .channel-item {
+            padding: 8px 12px;
+            margin: 2px 0;
+            border-radius: 4px;
+            cursor: pointer;
+            transition: background-color 0.2s;
+        }
+        
+        .channel-item:hover {
+            background: #522653;
+        }
+        
+        .channel-item.active {
+            background: #522653;
+            font-weight: bold;
+        }
+        
+        .main-content {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+        }
+        
+        .header {
+            background: white;
+            padding: 15px 20px;
+            border-bottom: 1px solid #e1e5e9;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        
+        .connection-info {
+            display: flex;
+            gap: 20px;
+            font-size: 14px;
+            color: #666;
+        }
+        
+        .connection-status {
+            padding: 4px 8px;
+            border-radius: 4px;
+            font-size: 12px;
+            font-weight: bold;
+        }
+        
+        .connected {
+            background: #d4edda;
+            color: #155724;
+        }
+        
+        .disconnected {
+            background: #f8d7da;
+            color: #721c24;
+        }
+        
+        .chat-area {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            background: white;
+        }
+        
+        .message-area {
+            flex: 1;
+            padding: 20px;
+            overflow-y: auto;
+            background: #f8f9fa;
+        }
+        
+        .message {
+            margin: 8px 0;
+            padding: 12px;
+            border-radius: 8px;
+            max-width: 80%;
+        }
+        
+        .message.sent {
+            background: #007bff;
+            color: white;
+            margin-left: auto;
+        }
+        
+        .message.received {
+            background: white;
+            color: #333;
+            border: 1px solid #e1e5e9;
+        }
+        
+        .message.system {
+            background: #fff3cd;
+            color: #856404;
+            text-align: center;
+            max-width: 100%;
+        }
+        
+        .message-time {
+            font-size: 11px;
+            opacity: 0.7;
+            margin-top: 4px;
+        }
+        
+        .input-area {
+            padding: 20px;
+            border-top: 1px solid #e1e5e9;
+            background: white;
+        }
+        
+        .input-group {
+            display: flex;
+            gap: 10px;
+        }
+        
+        input, button {
+            padding: 10px 12px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            font-size: 14px;
+        }
+        
+        input {
+            flex: 1;
+        }
+        
+        button {
+            background: #007bff;
+            color: white;
+            cursor: pointer;
+            border: none;
+        }
+        
+        button:hover {
+            background: #0056b3;
+        }
+        
+        button:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+        }
+        
+        .direct-message {
+            margin-top: 10px;
+        }
+        
+        .testing-tips {
+            background: #e7f3ff;
+            border: 1px solid #b3d9ff;
+            border-radius: 4px;
+            padding: 15px;
+            margin: 20px;
+        }
+        
+        .testing-tips h3 {
+            margin-top: 0;
+            color: #0056b3;
+        }
+    </style>
+</head>
+<body>
+    <div class="sidebar">
+        <div class="workspace-header">
+            🏢 Workspace Chat
+        </div>
+        
+        <div class="workspace-selector">
+            <select id="workspaceSelect" onchange="switchWorkspace()">
+                <option value="550e8400-e29b-41d4-a716-446655440001">Workspace 1</option>
+                <option value="550e8400-e29b-41d4-a716-446655440002">Workspace 2</option>
+                <option value="550e8400-e29b-41d4-a716-446655440003">Workspace 3</option>
+            </select>
+        </div>
+        
+        <div class="channel-list">
+            <div class="channel-item active" onclick="switchChannel('550e8400-e29b-41d4-a716-446655440001')">
+                # general
+            </div>
+            <div class="channel-item" onclick="switchChannel('550e8400-e29b-41d4-a716-446655440002')">
+                # random
+            </div>
+            <div class="channel-item" onclick="switchChannel('550e8400-e29b-41d4-a716-446655440003')">
+                # announcements
+            </div>
+        </div>
+    </div>
+    
+    <div class="main-content">
+        <div class="header">
+            <div>
+                <h2 id="currentChannel"># general</h2>
+                <div class="connection-info">
+                    <span>Workspace: <span id="currentWorkspace">Workspace 1</span></span>
+                    <span>Client ID: <span id="clientId">Not connected</span></span>
+                    <span class="connection-status" id="status">Disconnected</span>
+                </div>
+            </div>
+            <div>
+                <button onclick="connect()" id="connectBtn">Connect</button>
+                <button onclick="disconnect()" id="disconnectBtn" disabled>Disconnect</button>
+            </div>
+        </div>
+        
+        <div class="chat-area">
+            <div id="messageArea" class="message-area"></div>
+            
+            <div class="input-area">
+                <div class="input-group">
+                    <input type="text" id="messageInput" placeholder="Type your message..." disabled>
+                    <button onclick="sendMessage()" id="sendBtn" disabled>Send</button>
+                </div>
+                
+                <div class="direct-message">
+                    <div class="input-group">
+                        <input type="text" id="directInput" placeholder="Direct message: \w <client_id> <message>" disabled>
+                        <button onclick="sendDirectMessage()" id="directBtn" disabled>Send Direct</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <div class="testing-tips">
+        <h3>🧪 Testing Instructions</h3>
+        <p><strong>How to test:</strong></p>
+        <ul>
+            <li><strong>Connect:</strong> Click "Connect" to join the current workspace/channel</li>
+            <li><strong>Switch Workspace:</strong> Use the dropdown to change workspaces</li>
+            <li><strong>Switch Channel:</strong> Click on different channels in the sidebar</li>
+            <li><strong>Multiple Tabs:</strong> Open multiple tabs to test different users</li>
+            <li><strong>Direct Messages:</strong> Use <code>\w &lt;client_id&gt; &lt;message&gt;</code> format</li>
+        </ul>
+    </div>
+
+    <script>
+        let ws = null;
+        let clientId = null;
+        let currentWorkspaceId = '550e8400-e29b-41d4-a716-446655440001';
+        let currentChannelId = '550e8400-e29b-41d4-a716-446655440001';
+        let isConnected = false;
+
+        function connect() {
+            if (isConnected) {
+                alert('Already connected!');
+                return;
+            }
+
+            clientId = generateUUID();
+            const wsUrl = `ws://localhost:8080/${currentWorkspaceId}`;
+            ws = new WebSocket(wsUrl);
+
+            ws.onopen = function() {
+                updateStatus('Connected');
+                updateConnectionInfo();
+                document.getElementById('connectBtn').disabled = true;
+                document.getElementById('disconnectBtn').disabled = false;
+                document.getElementById('messageInput').disabled = false;
+                document.getElementById('sendBtn').disabled = false;
+                document.getElementById('directInput').disabled = false;
+                document.getElementById('directBtn').disabled = false;
+                isConnected = true;
+                addMessage('Connected to workspace!', 'system');
+                
+                // Subscribe to ALL channels in the workspace
+                subscribeToAllChannels();
+            };
+
+            ws.onmessage = function(event) {
+                try {
+                    const data = JSON.parse(event.data);
+                    handleMessage(data);
+                } catch (e) {
+                    addMessage('Received: ' + event.data, 'received');
+                }
+            };
+
+            ws.onclose = function() {
+                updateStatus('Disconnected');
+                document.getElementById('connectBtn').disabled = false;
+                document.getElementById('disconnectBtn').disabled = true;
+                document.getElementById('messageInput').disabled = true;
+                document.getElementById('sendBtn').disabled = true;
+                document.getElementById('directInput').disabled = true;
+                document.getElementById('directBtn').disabled = true;
+                isConnected = false;
+                addMessage('Disconnected from server', 'system');
+            };
+
+            ws.onerror = function(error) {
+                addMessage('Error: ' + error, 'system');
+            };
+        }
+
+        function disconnect() {
+            if (ws) {
+                // Unsubscribe from all channels before disconnecting
+                unsubscribeFromAllChannels();
+                ws.close();
+                ws = null;
+            }
+        }
+
+        function switchWorkspace() {
+            const workspaceSelect = document.getElementById('workspaceSelect');
+            const newWorkspaceId = workspaceSelect.value;
+            
+            if (newWorkspaceId === currentWorkspaceId) {
+                return;
+            }
+
+            if (isConnected) {
+                // Disconnect and reconnect to new workspace
+                disconnect();
+                currentWorkspaceId = newWorkspaceId;
+                updateConnectionInfo();
+                setTimeout(() => connect(), 100);
+            } else {
+                currentWorkspaceId = newWorkspaceId;
+                updateConnectionInfo();
+            }
+        }
+
+        function switchChannel(channelId) {
+            if (channelId === currentChannelId) {
+                return;
+            }
+
+            // Update UI
+            document.querySelectorAll('.channel-item').forEach(item => {
+                item.classList.remove('active');
+            });
+            event.target.classList.add('active');
+            
+            document.getElementById('currentChannel').textContent = getChannelName(channelId);
+            
+            // Just update the current channel - no need to subscribe/unsubscribe
+            // since we're already subscribed to all channels
+            currentChannelId = channelId;
+            
+            addMessage(`Switched to channel ${getChannelName(channelId)}`, 'system');
+            updateConnectionInfo();
+        }
+
+        function subscribeToAllChannels() {
+            if (ws && ws.readyState === WebSocket.OPEN) {
+                // Subscribe to all channels in the workspace with a single message
+                const channels = [
+                    '550e8400-e29b-41d4-a716-446655440001', // general
+                    '550e8400-e29b-41d4-a716-446655440002', // random
+                    '550e8400-e29b-41d4-a716-446655440003'  // announcements
+                ];
+                
+                const message = {
+                    message_type: "subscribe_batch",
+                    channel_ids: channels
+                };
+                ws.send(JSON.stringify(message));
+                
+                addMessage('Subscribed to all channels in workspace', 'system');
+            }
+        }
+
+        function unsubscribeFromAllChannels() {
+            if (ws && ws.readyState === WebSocket.OPEN) {
+                // Unsubscribe from all channels in the workspace with a single message
+                const channels = [
+                    '550e8400-e29b-41d4-a716-446655440001', // general
+                    '550e8400-e29b-41d4-a716-446655440002', // random
+                    '550e8400-e29b-41d4-a716-446655440003'  // announcements
+                ];
+                
+                const message = {
+                    message_type: "unsubscribe_batch",
+                    channel_ids: channels
+                };
+                ws.send(JSON.stringify(message));
+            }
+        }
+
+        function sendMessage() {
+            const messageInput = document.getElementById('messageInput');
+            const message = messageInput.value.trim();
+            
+            if (message && ws && ws.readyState === WebSocket.OPEN) {
+                const messageData = {
+                    message_type: "message",
+                    channel_id: currentChannelId,
+                    content: message
+                };
+                ws.send(JSON.stringify(messageData));
+                addMessage('Sent: ' + message, 'sent');
+                messageInput.value = '';
+            }
+        }
+
+        function sendDirectMessage() {
+            const directInput = document.getElementById('directInput');
+            const message = directInput.value.trim();
+            
+            if (message && ws && ws.readyState === WebSocket.OPEN) {
+                // For now, just send as regular message
+                // In a real implementation, this would be a direct message
+                const messageData = {
+                    message_type: "message",
+                    channel_id: currentChannelId,
+                    content: message
+                };
+                ws.send(JSON.stringify(messageData));
+                addMessage('Sent Direct: ' + message, 'sent');
+                directInput.value = '';
+            }
+        }
+
+        function handleMessage(data) {
+            if (data.message_type === 'message') {
+                addMessage(`${data.user_id}: ${data.content}`, 'received');
+            } else if (data.message_type === 'system') {
+                addMessage(data.content, 'system');
+            } else {
+                addMessage(`Received: ${JSON.stringify(data)}`, 'received');
+            }
+        }
+
+        function addMessage(message, type) {
+            const messageArea = document.getElementById('messageArea');
+            const messageDiv = document.createElement('div');
+            messageDiv.className = `message ${type}`;
+            
+            const time = new Date().toLocaleTimeString();
+            messageDiv.innerHTML = `
+                <div>${message}</div>
+                <div class="message-time">${time}</div>
+            `;
+            
+            messageArea.appendChild(messageDiv);
+            messageArea.scrollTop = messageArea.scrollHeight;
+        }
+
+        function updateStatus(status) {
+            document.getElementById('status').textContent = status;
+            const statusElement = document.getElementById('status');
+            if (status === 'Connected') {
+                statusElement.className = 'connection-status connected';
+            } else {
+                statusElement.className = 'connection-status disconnected';
+            }
+        }
+
+        function updateConnectionInfo() {
+            document.getElementById('currentWorkspace').textContent = getWorkspaceName(currentWorkspaceId);
+            document.getElementById('clientId').textContent = clientId || 'Not connected';
+        }
+
+        function getWorkspaceName(workspaceId) {
+            const names = {
+                '550e8400-e29b-41d4-a716-446655440001': 'Workspace 1',
+                '550e8400-e29b-41d4-a716-446655440002': 'Workspace 2',
+                '550e8400-e29b-41d4-a716-446655440003': 'Workspace 3'
+            };
+            return names[workspaceId] || workspaceId;
+        }
+
+        function getChannelName(channelId) {
+            const names = {
+                '550e8400-e29b-41d4-a716-446655440001': '# general',
+                '550e8400-e29b-41d4-a716-446655440002': '# random',
+                '550e8400-e29b-41d4-a716-446655440003': '# announcements'
+            };
+            return names[channelId] || channelId;
+        }
+
+        function generateUUID() {
+            return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
+                const r = Math.random() * 16 | 0;
+                const v = c == 'x' ? r : (r & 0x3 | 0x8);
+                return v.toString(16);
+            });
+        }
+
+        // Allow Enter key to send messages
+        document.getElementById('messageInput').addEventListener('keypress', function(e) {
+            if (e.key === 'Enter') {
+                sendMessage();
+            }
+        });
+
+        document.getElementById('directInput').addEventListener('keypress', function(e) {
+            if (e.key === 'Enter') {
+                sendDirectMessage();
+            }
+        });
+
+        // Initialize
+        updateConnectionInfo();
+    </script>
+</body>
+</html> 

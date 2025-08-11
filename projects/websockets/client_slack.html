@@ -1,0 +1,439 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Slack-Style WebSocket Chat</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            margin: 0;
+            padding: 0;
+            background-color: #f8f9fa;
+            height: 100vh;
+            display: flex;
+        }
+        
+        .sidebar {
+            width: 250px;
+            background: #3f0e40;
+            color: white;
+            display: flex;
+            flex-direction: column;
+        }
+        
+        .workspace-header {
+            padding: 20px;
+            border-bottom: 1px solid #522653;
+            font-weight: bold;
+            font-size: 18px;
+        }
+        
+        .channel-list {
+            flex: 1;
+            padding: 15px;
+        }
+        
+        .channel-item {
+            padding: 8px 12px;
+            margin: 2px 0;
+            border-radius: 4px;
+            cursor: pointer;
+            transition: background-color 0.2s;
+        }
+        
+        .channel-item:hover {
+            background: #522653;
+        }
+        
+        .channel-item.active {
+            background: #522653;
+            font-weight: bold;
+        }
+        
+        .main-content {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+        }
+        
+        .header {
+            background: white;
+            padding: 15px 20px;
+            border-bottom: 1px solid #e1e5e9;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        
+        .connection-info {
+            display: flex;
+            gap: 20px;
+            font-size: 14px;
+            color: #666;
+        }
+        
+        .connection-status {
+            padding: 4px 8px;
+            border-radius: 4px;
+            font-size: 12px;
+            font-weight: bold;
+        }
+        
+        .connected {
+            background: #d4edda;
+            color: #155724;
+        }
+        
+        .disconnected {
+            background: #f8d7da;
+            color: #721c24;
+        }
+        
+        .chat-area {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            background: white;
+        }
+        
+        .message-area {
+            flex: 1;
+            padding: 20px;
+            overflow-y: auto;
+            background: #f8f9fa;
+        }
+        
+        .message {
+            margin: 8px 0;
+            padding: 12px;
+            border-radius: 8px;
+            max-width: 80%;
+        }
+        
+        .message.sent {
+            background: #007bff;
+            color: white;
+            margin-left: auto;
+        }
+        
+        .message.received {
+            background: white;
+            color: #333;
+            border: 1px solid #e1e5e9;
+        }
+        
+        .message.system {
+            background: #fff3cd;
+            color: #856404;
+            text-align: center;
+            max-width: 100%;
+        }
+        
+        .message-time {
+            font-size: 11px;
+            opacity: 0.7;
+            margin-top: 4px;
+        }
+        
+        .input-area {
+            padding: 20px;
+            border-top: 1px solid #e1e5e9;
+            background: white;
+        }
+        
+        .input-group {
+            display: flex;
+            gap: 10px;
+        }
+        
+        input, button {
+            padding: 10px 12px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            font-size: 14px;
+        }
+        
+        input {
+            flex: 1;
+        }
+        
+        button {
+            background: #007bff;
+            color: white;
+            cursor: pointer;
+            border: none;
+        }
+        
+        button:hover {
+            background: #0056b3;
+        }
+        
+        button:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+        }
+        
+        .testing-tips {
+            background: #e7f3ff;
+            border: 1px solid #b3d9ff;
+            border-radius: 4px;
+            padding: 15px;
+            margin: 20px;
+        }
+        
+        .testing-tips h3 {
+            margin-top: 0;
+            color: #0056b3;
+        }
+    </style>
+</head>
+<body>
+    <div class="sidebar">
+        <div class="workspace-header">
+            🏢 Workspace 1
+        </div>
+        
+        <div class="channel-list">
+            <div class="channel-item active" onclick="switchChannel('550e8400-e29b-41d4-a716-446655440001')">
+                # general
+            </div>
+            <div class="channel-item" onclick="switchChannel('550e8400-e29b-41d4-a716-446655440002')">
+                # random
+            </div>
+            <div class="channel-item" onclick="switchChannel('550e8400-e29b-41d4-a716-446655440003')">
+                # announcements
+            </div>
+        </div>
+    </div>
+    
+    <div class="main-content">
+        <div class="header">
+            <div>
+                <h2 id="currentChannel"># general</h2>
+                <div class="connection-info">
+                    <span>User ID: <span id="userId">Not connected</span></span>
+                    <span class="connection-status" id="status">Disconnected</span>
+                </div>
+            </div>
+            <div>
+                <button onclick="connect()" id="connectBtn">Connect</button>
+                <button onclick="disconnect()" id="disconnectBtn" disabled>Disconnect</button>
+            </div>
+        </div>
+        
+        <div class="chat-area">
+            <div id="messageArea" class="message-area"></div>
+            
+            <div class="input-area">
+                <div class="input-group">
+                    <input type="text" id="messageInput" placeholder="Type your message..." disabled>
+                    <button onclick="sendMessage()" id="sendBtn" disabled>Send</button>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <div class="testing-tips">
+        <h3>🧪 Slack-Style Architecture</h3>
+        <p><strong>How to test:</strong></p>
+        <ul>
+            <li><strong>Connect:</strong> Click "Connect" to join workspace</li>
+            <li><strong>Switch Channel:</strong> Click on different channels in the sidebar</li>
+            <li><strong>Multiple Tabs:</strong> Open multiple tabs to test different users</li>
+            <li><strong>Single Connection:</strong> One WebSocket per workspace (not per channel!)</li>
+        </ul>
+    </div>
+
+    <script>
+        let ws = null;
+        let userId = null;
+        let currentChannelId = '550e8400-e29b-41d4-a716-446655440001';
+        let isConnected = false;
+
+        function connect() {
+            if (isConnected) {
+                alert('Already connected!');
+                return;
+            }
+
+            userId = generateUUID();
+            const wsUrl = `ws://localhost:8080/550e8400-e29b-41d4-a716-446655440001`;
+            ws = new WebSocket(wsUrl);
+
+            ws.onopen = function() {
+                updateStatus('Connected');
+                updateConnectionInfo();
+                document.getElementById('connectBtn').disabled = true;
+                document.getElementById('disconnectBtn').disabled = false;
+                document.getElementById('messageInput').disabled = false;
+                document.getElementById('sendBtn').disabled = false;
+                isConnected = true;
+                addMessage('Connected to workspace!', 'system');
+                
+                // Subscribe to current channel
+                subscribeToChannel(currentChannelId);
+            };
+
+            ws.onmessage = function(event) {
+                try {
+                    const data = JSON.parse(event.data);
+                    handleMessage(data);
+                } catch (e) {
+                    addMessage('Received: ' + event.data, 'received');
+                }
+            };
+
+            ws.onclose = function() {
+                updateStatus('Disconnected');
+                document.getElementById('connectBtn').disabled = false;
+                document.getElementById('disconnectBtn').disabled = true;
+                document.getElementById('messageInput').disabled = true;
+                document.getElementById('sendBtn').disabled = true;
+                isConnected = false;
+                addMessage('Disconnected from server', 'system');
+            };
+
+            ws.onerror = function(error) {
+                addMessage('Error: ' + error, 'system');
+            };
+        }
+
+        function disconnect() {
+            if (ws) {
+                ws.close();
+                ws = null;
+            }
+        }
+
+        function switchChannel(channelId) {
+            if (channelId === currentChannelId) {
+                return;
+            }
+
+            // Update UI
+            document.querySelectorAll('.channel-item').forEach(item => {
+                item.classList.remove('active');
+            });
+            event.target.classList.add('active');
+            
+            document.getElementById('currentChannel').textContent = getChannelName(channelId);
+            
+            if (isConnected) {
+                // Unsubscribe from old channel
+                unsubscribeFromChannel(currentChannelId);
+                
+                // Subscribe to new channel
+                currentChannelId = channelId;
+                subscribeToChannel(currentChannelId);
+                
+                addMessage(`Switched to channel ${getChannelName(channelId)}`, 'system');
+            } else {
+                currentChannelId = channelId;
+            }
+        }
+
+        function subscribeToChannel(channelId) {
+            if (ws && ws.readyState === WebSocket.OPEN) {
+                const message = {
+                    message_type: "subscribe",
+                    channel_id: channelId
+                };
+                ws.send(JSON.stringify(message));
+            }
+        }
+
+        function unsubscribeFromChannel(channelId) {
+            if (ws && ws.readyState === WebSocket.OPEN) {
+                const message = {
+                    message_type: "unsubscribe",
+                    channel_id: channelId
+                };
+                ws.send(JSON.stringify(message));
+            }
+        }
+
+        function sendMessage() {
+            const messageInput = document.getElementById('messageInput');
+            const message = messageInput.value.trim();
+            
+            if (message && ws && ws.readyState === WebSocket.OPEN) {
+                const messageData = {
+                    message_type: "message",
+                    channel_id: currentChannelId,
+                    content: message
+                };
+                ws.send(JSON.stringify(messageData));
+                addMessage('Sent: ' + message, 'sent');
+                messageInput.value = '';
+            }
+        }
+
+        function handleMessage(data) {
+            if (data.message_type === 'message') {
+                addMessage(`${data.user_id}: ${data.content}`, 'received');
+            } else if (data.message_type === 'system') {
+                addMessage(data.content, 'system');
+            } else {
+                addMessage(`Received: ${JSON.stringify(data)}`, 'received');
+            }
+        }
+
+        function addMessage(message, type) {
+            const messageArea = document.getElementById('messageArea');
+            const messageDiv = document.createElement('div');
+            messageDiv.className = `message ${type}`;
+            
+            const time = new Date().toLocaleTimeString();
+            messageDiv.innerHTML = `
+                <div>${message}</div>
+                <div class="message-time">${time}</div>
+            `;
+            
+            messageArea.appendChild(messageDiv);
+            messageArea.scrollTop = messageArea.scrollHeight;
+        }
+
+        function updateStatus(status) {
+            document.getElementById('status').textContent = status;
+            const statusElement = document.getElementById('status');
+            if (status === 'Connected') {
+                statusElement.className = 'connection-status connected';
+            } else {
+                statusElement.className = 'connection-status disconnected';
+            }
+        }
+
+        function updateConnectionInfo() {
+            document.getElementById('userId').textContent = userId || 'Not connected';
+        }
+
+        function getChannelName(channelId) {
+            const names = {
+                '550e8400-e29b-41d4-a716-446655440001': '# general',
+                '550e8400-e29b-41d4-a716-446655440002': '# random',
+                '550e8400-e29b-41d4-a716-446655440003': '# announcements'
+            };
+            return names[channelId] || channelId;
+        }
+
+        function generateUUID() {
+            return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
+                const r = Math.random() * 16 | 0;
+                const v = c == 'x' ? r : (r & 0x3 | 0x8);
+                return v.toString(16);
+            });
+        }
+
+        // Allow Enter key to send messages
+        document.getElementById('messageInput').addEventListener('keypress', function(e) {
+            if (e.key === 'Enter') {
+                sendMessage();
+            }
+        });
+
+        // Initialize
+        updateConnectionInfo();
+    </script>
+</body>
+</html> 
